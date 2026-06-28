@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import 'models.dart';
 
@@ -84,25 +85,38 @@ class GuanxingyunApiClient {
     int? folderId,
   }) async {
     final uri = Uri.parse('${_endpoint}uploadUserFile');
+    final multipartFile = await _buildMultipartFile(file);
     final request =
         http.MultipartRequest('POST', uri)
           ..headers['X-API-KEY'] = apiKey
           ..fields.addAll({
             if (folderId != null) 'folder_id': folderId.toString(),
           })
-          ..files.add(
-            http.MultipartFile.fromBytes(
-              'file',
-              await file.readAsBytes(),
-              filename: file.name,
-            ),
-          );
+          ..files.add(multipartFile);
 
     final response = await http.Response.fromStream(await _client.send(request));
     final data = _decodeResponse(response);
     _ensureSuccess(data, tolerateNotFound: false);
     final payload = Map<String, dynamic>.from(data['data'] as Map? ?? const {});
     return payload['fileID']?.toString();
+  }
+
+  Future<http.MultipartFile> _buildMultipartFile(XFile file) async {
+    final contentType = _mediaTypeFromMime(file.mimeType);
+    if (file.path.isNotEmpty) {
+      return http.MultipartFile.fromPath(
+        'file',
+        file.path,
+        filename: file.name,
+        contentType: contentType,
+      );
+    }
+    return http.MultipartFile.fromBytes(
+      'file',
+      await file.readAsBytes(),
+      filename: file.name,
+      contentType: contentType,
+    );
   }
 
   Future<void> deleteItems(
@@ -232,4 +246,11 @@ class GuanxingyunApiClient {
       code: code,
     );
   }
+}
+
+MediaType? _mediaTypeFromMime(String? mimeType) {
+  if (mimeType == null || mimeType.trim().isEmpty) {
+    return null;
+  }
+  return MediaType.parse(mimeType);
 }

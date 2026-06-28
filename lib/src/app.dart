@@ -58,6 +58,7 @@ class DriveHomePage extends StatefulWidget {
 }
 
 class _DriveHomePageState extends State<DriveHomePage> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _store = SettingsStore();
   final _api = GuanxingyunApiClient();
 
@@ -643,6 +644,18 @@ class _DriveHomePageState extends State<DriveHomePage> {
   Widget build(BuildContext context) {
     final settings = _settings;
     return Scaffold(
+      key: _scaffoldKey,
+      endDrawer: _DetailsDrawer(
+        settings: settings,
+        loading: _loading,
+        error: _error,
+        itemCount: _items.length,
+        currentFolderLabel: _breadcrumbs.last.name,
+        hasApiKey: settings?.apiKey.isNotEmpty == true,
+        onRecycleBin: _showRecycleBin,
+        onCreateRoot: _createRootDirectory,
+        onSettings: _showSettingsDialog,
+      ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -662,55 +675,14 @@ class _DriveHomePageState extends State<DriveHomePage> {
               children: [
                 _HeaderBar(
                   onRefresh: _refresh,
-                  onSettings: _showSettingsDialog,
-                  onRecycleBin: _showRecycleBin,
-                  onCreateRoot: _createRootDirectory,
                   onCreateFolder: _createFolder,
                   onUpload: _uploadFile,
+                  onOpenSidebar: () => _scaffoldKey.currentState?.openEndDrawer(),
                   hasApiKey: settings?.apiKey.isNotEmpty == true,
                   loading: _loading,
                 ),
                 const SizedBox(height: 16),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final compact = constraints.maxWidth < 840;
-                      return compact
-                          ? ListView(
-                              children: [
-                                _OverviewCard(
-                                  settings: settings,
-                                  loading: _loading,
-                                  error: _error,
-                                  itemCount: _items.length,
-                                  currentFolderLabel: _breadcrumbs.last.name,
-                                ),
-                                const SizedBox(height: 16),
-                                SizedBox(
-                                  height: constraints.maxHeight.clamp(360.0, 640.0),
-                                  child: _buildFilePanel(),
-                                ),
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                SizedBox(
-                                  width: 320,
-                                  child: _OverviewCard(
-                                    settings: settings,
-                                    loading: _loading,
-                                    error: _error,
-                                    itemCount: _items.length,
-                                    currentFolderLabel: _breadcrumbs.last.name,
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(child: _buildFilePanel()),
-                              ],
-                            );
-                    },
-                  ),
-                ),
+                Expanded(child: _buildFilePanel()),
               ],
             ),
           ),
@@ -739,9 +711,9 @@ class _DriveHomePageState extends State<DriveHomePage> {
                 const Text('先配置 API Key，客户端就能开始连接观星云盘。'),
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: _showSettingsDialog,
-                  icon: const Icon(Icons.settings_outlined),
-                  label: const Text('打开连接设置'),
+                  onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+                  icon: const Icon(Icons.tune_outlined),
+                  label: const Text('打开侧边栏'),
                 ),
               ],
             ),
@@ -774,6 +746,24 @@ class _DriveHomePageState extends State<DriveHomePage> {
               ],
             ),
           ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFE9E7),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: Color(0xFFB42318)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(_error!)),
+                  ],
+                ),
+              ),
+            ),
           const Divider(height: 1),
           Expanded(
             child: _items.isEmpty
@@ -832,21 +822,17 @@ class _DriveHomePageState extends State<DriveHomePage> {
 class _HeaderBar extends StatelessWidget {
   const _HeaderBar({
     required this.onRefresh,
-    required this.onSettings,
-    required this.onRecycleBin,
-    required this.onCreateRoot,
     required this.onCreateFolder,
     required this.onUpload,
+    required this.onOpenSidebar,
     required this.hasApiKey,
     required this.loading,
   });
 
   final Future<void> Function() onRefresh;
-  final Future<void> Function() onSettings;
-  final Future<void> Function() onRecycleBin;
-  final Future<void> Function() onCreateRoot;
   final Future<void> Function() onCreateFolder;
   final Future<void> Function() onUpload;
+  final VoidCallback onOpenSidebar;
   final bool hasApiKey;
   final bool loading;
 
@@ -884,11 +870,6 @@ class _HeaderBar extends StatelessWidget {
               icon: const Icon(Icons.refresh),
               label: const Text('刷新'),
             ),
-            OutlinedButton.icon(
-              onPressed: hasApiKey && !loading ? onCreateRoot : null,
-              icon: const Icon(Icons.home_work_outlined),
-              label: const Text('创建根目录'),
-            ),
             FilledButton.icon(
               onPressed: hasApiKey && !loading ? onCreateFolder : null,
               icon: const Icon(Icons.create_new_folder_outlined),
@@ -899,15 +880,10 @@ class _HeaderBar extends StatelessWidget {
               icon: const Icon(Icons.upload_file_outlined),
               label: const Text('上传文件'),
             ),
-            IconButton.outlined(
-              onPressed: hasApiKey && !loading ? onRecycleBin : null,
-              icon: const Icon(Icons.delete_sweep_outlined),
-              tooltip: '回收站',
-            ),
             IconButton.filledTonal(
-              onPressed: loading ? null : onSettings,
-              icon: const Icon(Icons.settings_outlined),
-              tooltip: '连接设置',
+              onPressed: loading ? null : onOpenSidebar,
+              icon: const Icon(Icons.tune_outlined),
+              tooltip: '打开侧边栏',
             ),
           ],
         ),
@@ -1011,6 +987,121 @@ class _OverviewCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailsDrawer extends StatelessWidget {
+  const _DetailsDrawer({
+    required this.settings,
+    required this.loading,
+    required this.error,
+    required this.itemCount,
+    required this.currentFolderLabel,
+    required this.hasApiKey,
+    required this.onRecycleBin,
+    required this.onCreateRoot,
+    required this.onSettings,
+  });
+
+  final AppSettings? settings;
+  final bool loading;
+  final String? error;
+  final int itemCount;
+  final String currentFolderLabel;
+  final bool hasApiKey;
+  final Future<void> Function() onRecycleBin;
+  final Future<void> Function() onCreateRoot;
+  final Future<void> Function() onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      width: 360,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '侧边栏',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.close),
+                    tooltip: '关闭侧边栏',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ListView(
+                  children: [
+                    _OverviewCard(
+                      settings: settings,
+                      loading: loading,
+                      error: error,
+                      itemCount: itemCount,
+                      currentFolderLabel: currentFolderLabel,
+                    ),
+                    const SizedBox(height: 16),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '更多操作',
+                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: hasApiKey && !loading ? onRecycleBin : null,
+                                icon: const Icon(Icons.delete_sweep_outlined),
+                                label: const Text('回收站'),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: hasApiKey && !loading ? onCreateRoot : null,
+                                icon: const Icon(Icons.home_work_outlined),
+                                label: const Text('创建根目录'),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                onPressed: loading ? null : onSettings,
+                                icon: const Icon(Icons.settings_outlined),
+                                label: const Text('连接设置'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
